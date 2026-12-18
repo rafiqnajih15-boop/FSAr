@@ -1,0 +1,95 @@
+name: Build FSAr (ARM32 + ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'diagnostic/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+
+      - name: Download AML SDK and SAUtils
+        working-directory: jni
+        run: |
+          mkdir -p .deps
+          git clone --depth 1 https://github.com/RusJJ/AndroidModLoader.git .deps/AndroidModLoader
+          git clone --depth 1 https://github.com/AndroidModLoader/SAUtils.git .deps/SAUtils
+          git clone --depth 1 https://github.com/AndroidModLoader/aml-psdk.git .deps/aml-psdk
+          test -f .deps/SAUtils/isautils.h
+          test -f .deps/aml-psdk/aml-psdk/game_sa/Events.h
+          cp -R .deps/AndroidModLoader/template_of_mod/mod ./mod
+
+      - name: Verify source files
+        working-directory: jni
+        run: |
+          test -f Android.mk
+          test -f Application.mk
+          test -f main.cpp
+          test -f egl_hook.cpp
+          test -f render_trace.cpp
+          test -f render_trace.h
+          test -f .deps/SAUtils/isautils.h
+          test -f .deps/aml-psdk/aml-psdk/game_sa/Events.h
+          test -f mod/amlmod.h
+          test -f mod/logger.h
+          test -f mod/logger.cpp
+          test -f mod/config.cpp
+          test -f fsr_engine.cpp
+          test -f fsr_engine.h
+          test -f fsar_framegen.cpp
+          test -f fsar_framegen.h
+          test -f tools/embed_fsr.py
+          test -f third_party/amd_fsr/ffx_a.h
+          test -f third_party/amd_fsr/ffx_fsr1.h
+          test -f third_party/amd_fsr/fsr_compute_base.glsl
+
+      - name: Generate embedded FSR compute shaders
+        working-directory: jni
+        run: |
+          python3 tools/embed_fsr.py
+          test -s fsr_shaders_embedded.h
+
+      - name: Build libraries
+        working-directory: jni
+        run: |
+          mkdir -p output
+          $ANDROID_NDK_HOME/ndk-build \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=Android.mk \
+            NDK_APPLICATION_MK=Application.mk \
+            NDK_OUT=build/obj \
+            NDK_LIBS_OUT=build/libs
+          cp build/libs/armeabi-v7a/libFSAr.so output/libFSAr-arm32.so
+          cp build/libs/arm64-v8a/libFSAr.so output/libFSAr-arm64.so
+          cp AmlFsr-Loading-Diagnosis.txt output/AmlFsr-Loading-Diagnosis.txt
+          cp AmlFsr-Resume-FBO-Diagnosis.txt output/AmlFsr-Resume-FBO-Diagnosis.txt
+          test -s output/AmlFsr-Resume-FBO-Diagnosis.txt
+
+      - name: Verify output
+        working-directory: jni
+        run: |
+          test -s output/libFSAr-arm32.so
+          test -s output/libFSAr-arm64.so
+          test -s output/AmlFsr-Loading-Diagnosis.txt
+          test -s output/AmlFsr-Resume-FBO-Diagnosis.txt
+          file output/*.so
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FSAr-ARM32-ARM64
+          path: jni/output/
