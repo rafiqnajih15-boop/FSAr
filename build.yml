@@ -92,4 +92,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FSAr-ARM32-ARM64
-          path: jni/output/
+          path: .github/workflows/build.yml
